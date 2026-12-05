@@ -1,0 +1,54 @@
+RELATÓRIO DE VALIDAÇÃO
+Recuperador W6-1500 | v1.2.0 | Edição para distribuição
+Data de revisão: 04/12/2026
+
+1. TESTE EM HARDWARE REAL (núcleo v1.2.0)
+Data: 03/12/2026
+Ambiente: Windows 10, Python 3.15.2.
+Equipamento: Intelbras Wi-Force W6-1500.
+Imagem oficial de recuperação 1.25.4: 10.431.528 bytes.
+ACK 0 confirmado na primeira tentativa; servidor TFTP na porta 2098.
+20.375 blocos confirmados, transferência de 100%.
+Tempo aproximado de transferência: 13 segundos.
+Sem timeout de ACK registrado.
+Espera de segurança: 180 segundos.
+Regra temporária de firewall removida e DHCP restaurado.
+Recuperação bem-sucedida confirmada pelo usuário.
+Observação do teste: a recuperação não restaurou automaticamente os
+padrões de fábrica. A restauração deve ser realizada após a recuperação;
+o IP de configuração após o reset de fábrica é 10.0.0.1.
+
+2. TESTES DA EDIÇÃO PARA DISTRIBUIÇÃO (ambiente isolado, Python 3.12.16)
+- Compilação sintática dos arquivos Python: aprovada.
+- 10 testes de regressão do núcleo: aprovados.
+- Autoteste TFTP: aprovado (ACK preenchido, mudança de porta,
+  retransmissão, bloco final vazio e diagnóstico sem DATA).
+- Transferência integral simulada da imagem oficial: aprovada.
+  10.431.528 bytes, 20.375 blocos e SHA-256 idêntico ao original.
+- Validação offline de SHA-256 e checksums da imagem: aprovada.
+- 9 testes do preparador e do menu: aprovados.
+- Preparação com firmware oficial encapsulado 1.25.4.175659: aprovada.
+- Preparação com W61500.bin oficial: aprovada.
+- Comparação byte a byte das duas imagens resultantes: idênticas.
+- Exemplo de caminho absoluto e entrada de nome relativo: aprovados.
+- Recusa de imagem incompatível e proteção contra sobrescrita: aprovadas.
+- Manual PDF: seis páginas A4, renderização conferida visualmente.
+- Revisão de comentários, mensagens e documentação: concluída.
+
+SHA-256 da imagem de recuperação:
+D8FE808EFD5B5F3B6877D7D92B0D9C11A2EBC4A1D7B0591C73A8015AD5AE2F16
+
+3. ALCANCE
+O núcleo de recuperação tem a mesma lógica da versão comprovada no
+roteador, com ajustes apenas nos comentários e mensagens de orientação.
+As funções de menu e preparação foram testadas no ambiente isolado.
+O inicializador CMD e a edição completa com menu ainda não foram
+executados em Windows real após esta revisão. Não foi efetuada uma nova
+gravação de hardware durante a montagem do pacote.
+Nenhum firmware, log pessoal ou executável proprietário é distribuído.
+
+4. TESTES ADICIONAIS DISPONÍVEIS
+py -3 recuperador-w6-1500.py --autoteste
+py -3 test_recuperador.py
+py -3 test_distribuicao.py
+py -3 test_recuperador.py --firmware W61500.bin

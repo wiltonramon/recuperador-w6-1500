@@ -1,0 +1,104 @@
+RECUPERADOR W6-1500 | v1.2.0
+Edição para distribuição | 04/12/2026
+Ferramenta independente, não oficial. Windows 10/11, Python 3.12+.
+
+LEIA PRIMEIRO
+Use somente no Intelbras Wi-Force W6-1500, em equipamento próprio ou com
+autorização. A restauração de fábrica após a recuperação apaga configurações. Consulte o provedor
+se ele gerencia o equipamento. Não utilize para atualizar um roteador que
+já funciona normalmente. O firmware proprietário não acompanha o pacote.
+
+1. PREPARAÇÃO
+Instale o Python 3.12 ou superior: https://www.python.org/downloads/windows/
+Extraia todos os arquivos do ZIP para uma pasta. Execute INICIAR.cmd como
+administrador (clique direito > Executar como administrador).
+O manual ilustrado Manual-de-Recuperacao-W6-1500.pdf está na mesma pasta.
+
+2. FIRMWARE
+Obtenha W61500.bin de recuperação pelo suporte da Intelbras ou a versão
+oficial w6-1500-1.25.4.175659.bin pela página de firmwares:
+https://manual-bifrost.intelbras.com.br/index_ChangLogs.html
+Use a opção 1 (Preparar firmware) do menu. Coloque o arquivo baixado na
+mesma pasta da ferramenta e informe apenas o nome, por exemplo:
+w6-1500-1.25.4.175659.bin
+O preparador exibe também um exemplo de caminho completo automaticamente.
+O arquivo final W61500.bin deve ter 10.431.528 bytes e SHA-256:
+D8FE808EFD5B5F3B6877D7D92B0D9C11A2EBC4A1D7B0591C73A8015AD5AE2F16
+Nenhuma outra imagem é aceita. Não force a gravação nem renomeie uma imagem
+incompatível. Se W61500.bin já existir e for diferente, não será sobrescrito.
+
+3. CONEXÃO
+Desconecte o roteador principal, a WAN e os demais cabos. Desative o Wi-Fi
+do computador. Ligue o cabo Ethernet diretamente do PC à PORTA LAN 1 do
+W6-1500. Não utilize a porta WAN/Internet.
+
+4. DIAGNÓSTICO
+Com a ferramenta aberta, escolha a opção 2.
+Selecione a interface Ethernet física conectada ao roteador (o índice varia).
+Confirme digitando DIAGNOSTICAR.
+Desligue a fonte, mantenha RESET pressionado e religue a fonte.
+Aguarde 10 segundos após o LED Power acender e solte RESET.
+Pressione Enter quando estiver em modo de recuperação.
+Aguarde ACK 0 confirmado. Nenhum bloco de firmware será transmitido.
+Se falhar, confira LAN 1, modo de recuperação e interface; não grave ainda.
+
+5. RECUPERAÇÃO
+Escolha a opção 3. Selecione a interface correta e confirme RECUPERAR.
+Reinicie novamente o roteador no modo de recuperação antes de prosseguir
+e pressione Enter conforme a mensagem do programa. Aguarde 100% e os
+180 segundos de segurança. NÃO desenergize nem desconecte o cabo.
+O último ACK confirma a transferência, e não a gravação na memória flash.
+Verifique os LEDs e aguarde a inicialização normal.
+
+6. FINALIZAÇÃO E RESTAURAÇÃO DOS PADRÕES DE FÁBRICA
+Pelos testes realizados, a recuperação do firmware não restaura os padrões
+de fábrica automaticamente. Faça essa restauração após a recuperação e
+a inicialização normal do roteador.
+
+Confira a remoção da regra temporária de firewall e a restauração do DHCP,
+caso tenha sido alterado. Mantenha o cabo conectado à LAN 1.
+Com o roteador ligado e inicializado, pressione o botão Reset por 20 segundos,
+solte o botão e aguarde a reinicialização. Esta etapa apaga configurações
+anteriores. Consulte seu provedor antes se ele gerencia o roteador.
+
+Configure o computador para receber o IP automaticamente (DHCP).
+Após a restauração, acesse o endereço http://10.0.0.1 no navegador.
+Siga o assistente de configuração inicial e só depois reconecte sua rede
+e reative o Wi-Fi. Para atualização posterior, utilize a interface de
+administração normal e as orientações do fabricante.
+
+Orientações oficiais:
+https://www.intelbras.com/pt-br/ajuda-download/videos/roteador-wi-fi-6-dual-band-wi-force-w6-1500
+https://backend.intelbras.com/sites/default/files/2023-11/guia_W6-1500.pdf
+
+7. OPÇÕES AVANÇADAS (PowerShell administrador na pasta da ferramenta)
+py -3 recuperador-w6-1500.py --diagnostico
+py -3 recuperador-w6-1500.py W61500.bin
+py -3 recuperador-w6-1500.py W61500.bin --validar
+py -3 recuperador-w6-1500.py --autoteste
+py -3 recuperador-w6-1500.py --help
+
+--interface permite informar o índice da placa Ethernet.
+--manual preserva o IP configurado; exige 192.168.1.2/24.
+--bind-local força o vínculo ao IP 192.168.1.2.
+--mac é opcional e só deve ser usado se o MAC do bootloader tiver sido
+confirmado nessa inicialização, em rede isolada.
+--sem-regra-firewall deve ser usado apenas se a comunicação já estiver autorizada.
+--verbose registra datagramas em detalhe.
+
+8. SOLUÇÃO DE PROBLEMAS
+O firewall deve permanecer ativo. O programa usa uma regra limitada
+ao executável do Python, à interface escolhida e aos IPs de recuperação.
+Se o programa for encerrado à força, a limpeza poderá não ocorrer.
+Consulte o log para remover apenas a regra identificada pelo nome exato
+e restaurar DHCP somente se a interface o utilizava antes da operação.
+Se houve transmissão de DATA e ocorreu uma falha, mantenha o roteador
+ligado por pelo menos três minutos e procure o suporte técnico.
+Os logs são gerados localmente. Revise dados de rede antes de compartilhá-los.
+
+9. STATUS DA VALIDAÇÃO
+O núcleo v1.2.0 foi validado em 03/12/2026 no Windows 10 com Python 3.15.2,
+em um W6-1500: 10.431.528 bytes, 20.375 blocos, aproximadamente 13 s de
+transferência, sem timeout de ACK registrado. O usuário confirmou a recuperação.
+A edição para distribuição preserva o núcleo e agrega menu, preparador e manual.
+Consulte TESTES.txt para o alcance dos testes desta edição.
