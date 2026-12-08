@@ -1,52 +1,104 @@
 # Recuperador W6-1500
 
-Ferramenta independente em Python para recuperar o firmware do roteador Intelbras Wi-Force W6-1500 via TFTP, com configuração temporária de rede, diagnóstico da conexão e validação da imagem de recuperação.
+**Versão 1.3.0 | 08/12/2026**
 
-## Download
+Ferramenta independente em Python para recuperar o firmware do Intelbras Wi-Force W6-1500 via TFTP. Não é um programa oficial da Intelbras.
 
-**Versão 1.2.0 disponível.**
+## Distribuição
 
-- [Baixar o pacote completo (ZIP)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.2.0.zip)
-- [Consultar o manual ilustrado (PDF)](./Manual-de-Recuperacao-W6-1500.pdf)
-- [Baixar o manual (PDF)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/Manual-de-Recuperacao-W6-1500.pdf)
+- [Baixar o pacote completo v1.3.0 (ZIP)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.3.0.zip)
+- [Versão anterior 1.2.0 (ZIP)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.2.0.zip)
+- [Consultar o manual ilustrado em PDF](./Manual-de-Recuperacao-W6-1500.pdf).
+- [Baixar o manual atualizado (PDF)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/Manual-de-Recuperacao-W6-1500.pdf).
+- [Instruções em texto](./LEIA-ME.txt) e [relatório de testes](./TESTES.txt).
+- [Vídeo demonstrativo](https://www.youtube.com/watch?v=AyoVJ-dKQXk) (gravado com a edição anterior, o procedimento TFTP permanece o mesmo).
 
-Extraia todos os arquivos do ZIP para uma pasta. Execute `INICIAR.cmd` como administrador.
+Extraia todos os arquivos do ZIP para uma pasta e execute `INICIAR.cmd` como administrador. O firmware proprietário **não acompanha** a ferramenta.
 
-## O que a ferramenta faz
+## Novidades da versão 1.3.0
 
-- Prepara a imagem de recuperação compatível a partir do firmware oficial 1.25.4.175659, verificando o SHA-256.
-- Diagnostica a comunicação com o modo de recuperação sem enviar blocos de firmware.
-- Transfere a imagem validada via TFTP.
-- Configura temporariamente a interface Ethernet e uma regra de firewall restrita à comunicação de recuperação, restaurando as alterações ao final.
+- Preparador único para as duas versões conhecidas, com detecção automática pelo conteúdo, independentemente do nome do arquivo.
+- Aceita firmwares originais encapsulados pela Intelbras e imagens Realtek de recuperação já extraídas.
+- Valida SHA-256 do original (quando encapsulado) e da imagem, cabeçalhos Realtek, limites dos blocos, assinatura SquashFS e checksums de kernel e RootFS.
+- Gera arquivos distintos para permitir coexistência, sem sobrescrever arquivos diferentes.
+- Recuperador aceita as duas versões; na linha de comando também pode receber o firmware original diretamente, extraindo e validando em memória.
+- Se as duas imagens preparadas estiverem presentes, o menu pede qual versão deve ser enviada. Não escolhe silenciosamente a mais recente.
+- Mantida a lógica de diagnóstico WRQ/ACK 0, transferência TFTP, log, configuração de rede, firewall temporário, ARP opcional e restauração do DHCP.
 
-A comunicação TFTP é implementada com a biblioteca padrão do Python. Não é necessário instalar um cliente TFTP separado, Npcap ou WinPcap.
+## Firmwares suportados
+
+| Versão completa | Original (bytes) | Offset de extração (bytes) | Imagem Realtek (bytes) | Saída padrão |
+|---|---:|---:|---:|---|
+| 1.25.4.175659 | 10.468.850 | 37.322 | 10.431.528 | `W61500.bin` |
+| 1.33.19.377637 | 10.748.286 | 47.446 | 10.700.840 | `W61500-1.33.19.bin` |
+
+**As duas imagens foram testadas com sucesso no roteador, conforme relato do autor.** A imagem da versão 1.25.4 é idêntica à fornecida pelo suporte. A imagem 1.33.19 foi preparada a partir da atualização oficial e testada fisicamente pelo autor. Isso não significa que a ferramenta ou o procedimento com a versão 1.33.19 tenham sido homologados pela Intelbras.
+
+| Versão | SHA-256 do firmware original |
+|---|---|
+| 1.25.4 | `B489E5568E7C9E06ADADDAA4CD947D0F5F726763F466D06D19E3EFDAFDE7284D` |
+| 1.33.19 | `3BDE018DED327CDF751627C069AB41CDB59CA5E9B9DCACA7B60867D90CEC1E89` |
+
+| Versão | SHA-256 da imagem de recuperação |
+|---|---|
+| 1.25.4 | `D8FE808EFD5B5F3B6877D7D92B0D9C11A2EBC4A1D7B0591C73A8015AD5AE2F16` |
+| 1.33.19 | `EA2EDFF5984D10CF4EF9FC12E3928B2D6731548A6A47DF500F58A04A760ACE38` |
+
+Obtenha o firmware pela [página de firmwares da Intelbras](https://manual-bifrost.intelbras.com.br/index_ChangLogs.html) ou solicite a imagem oficial de recuperação ao suporte. Apenas os arquivos que correspondem aos perfis acima são aceitos; nome de arquivo semelhante não é garantia de compatibilidade.
 
 ## Requisitos
 
-- Windows 10 ou 11.
-- Python 3.12 ou superior ([download oficial](https://www.python.org/downloads/windows/)).
+- Windows 10 ou 11, Python 3.12 ou superior ([download oficial](https://www.python.org/downloads/windows/)).
 - Roteador Intelbras Wi-Force W6-1500 e cabo Ethernet.
-- Firmware oficial **1.25.4** (arquivo `w6-1500-1.25.4.175659.bin`), disponível na [página de firmwares da Intelbras](https://manual-bifrost.intelbras.com.br/index_ChangLogs.html), ou imagem oficial de recuperação `W61500.bin`. O firmware não faz parte deste projeto.
+- Firmware compatível. Não são necessários Npcap, WinPcap, cliente TFTP do Windows ou bibliotecas Python adicionais.
 
-## Resumo do procedimento
+O computador atua como cliente TFTP (IPv4 temporário 192.168.1.2/24). O bootloader do roteador atua como servidor TFTP (192.168.1.6, porta UDP inicial 69). O nome transmitido pelo protocolo é `firmware.bin`, independentemente do nome local.
 
-1. Execute `INICIAR.cmd` como administrador. Escolha a opção 1 e prepare a imagem oficial 1.25.4.175659. A ferramenta aceita também o `W61500.bin` oficial de recuperação.
-2. Isole o roteador: desconecte os demais cabos e desative o Wi-Fi do computador. Conecte o cabo Ethernet diretamente à **LAN 1**, não à porta WAN/Internet.
-3. No menu, escolha a opção 2 (diagnóstico da conexão) e selecione a interface Ethernet correta.
-4. Entre no modo de recuperação: desligue a fonte, mantenha o botão Reset pressionado, religue a fonte e aguarde 10 segundos após o LED Power acender antes de soltá-lo.
-5. Após o diagnóstico bem-sucedido, escolha a opção 3 (recuperar firmware) e reinicie o modo de recuperação. Não interrompa a alimentação ou desconecte o cabo durante a transferência e os 180 segundos de espera de segurança.
-6. Após a inicialização normal, mantenha o botão Reset pressionado por 20 segundos e aguarde a reinicialização. Nos testes, a recuperação não restaurou os padrões de fábrica automaticamente. Após a restauração, acesse `http://10.0.0.1` com o computador em DHCP.
-7. Após concluir a recuperação e a configuração inicial, você poderá atualizar para a versão mais recente disponibilizada pela Intelbras, utilizando a interface administrativa normal do roteador. Não utilize a imagem de atualização mais recente diretamente no modo de recuperação.
+## Passo a passo
 
-## Validação
+1. Extraia o pacote. Coloque o firmware oficial baixado na mesma pasta da ferramenta, execute `INICIAR.cmd` como administrador e escolha a opção 1. Informe, por exemplo, `w6-1500-1.25.4.175659.bin` ou `W6-1500-1.33.19.377637.bin`. Também pode informar um caminho completo ou uma imagem já preparada.
+2. Desconecte o roteador principal, a WAN e os demais cabos. Desative o Wi-Fi do computador. Conecte o cabo diretamente à **LAN 1**, não à WAN/Internet. Ordem das portas: WAN/Internet | LAN 1 | LAN 2 | LAN 3.
+3. Escolha 2 (diagnóstico), selecione a Ethernet física correta e digite `DIAGNOSTICAR`.
+4. Desligue a fonte, mantenha o botão **Reset** pressionado, religue a fonte e aguarde 10 segundos após o LED Power acender. Solte Reset e pressione Enter. Aguarde `ACK 0 confirmado`. O diagnóstico não envia blocos DATA.
+5. Escolha 3 (recuperar). Se as duas imagens estiverem na pasta, selecione a versão desejada e confira a versão e o SHA-256 exibidos. Selecione a Ethernet e confirme `RECUPERAR`. Reinicie o modo de recuperação antes da transferência.
+6. Aguarde 100% e os 180 segundos de segurança. Não desligue a fonte, desconecte o cabo nem encerre o programa. O último ACK confirma recebimento dos dados, não a gravação na memória flash.
+7. Aguarde a inicialização normal. **A recuperação não restaura automaticamente os padrões de fábrica**, conforme os testes realizados. Com o roteador inicializado, pressione Reset por 20 segundos, solte e aguarde a reinicialização. Isso apaga as configurações.
+8. Em DHCP, acesse `http://10.0.0.1` e configure o roteador. Só depois reconecte a rede principal e reative o Wi-Fi. Se necessário, atualize normalmente pela interface administrativa, seguindo as orientações da Intelbras.
 
-O núcleo v1.2.0 foi testado com sucesso em um W6-1500 real, usando a imagem de recuperação oficial 1.25.4. Foram enviados 10.431.528 bytes em 20.375 blocos, sem timeout de ACK registrado. Consulte o [relatório de validação](./TESTES.txt) e as [instruções em texto](./LEIA-ME.txt).
+## Uso por linha de comando
+
+Execute na pasta da ferramenta. Para diagnosticar e recuperar, use PowerShell como administrador.
+
+```powershell
+py -3 preparar-firmware.py
+py -3 preparar-firmware.py W6-1500-1.33.19.377637.bin
+py -3 recuperador-w6-1500.py W61500-1.33.19.bin --validar
+py -3 recuperador-w6-1500.py --diagnostico
+py -3 recuperador-w6-1500.py W61500.bin
+py -3 recuperador-w6-1500.py W61500-1.33.19.bin
+py -3 recuperador-w6-1500.py W6-1500-1.33.19.377637.bin --validar
+py -3 recuperador-w6-1500.py --autoteste
+py -3 recuperador-w6-1500.py --help
+```
+
+O preparador aceita `-o` / `--saida` para um caminho personalizado. Para recuperar uma imagem em caminho personalizado, informe esse caminho diretamente ao recuperador. As opções avançadas existentes foram preservadas: `--interface`, `--manual`, `--bind-local`, `--mac`, `--sem-regra-firewall` e `--verbose`. Veja LEIA-ME.txt.
+
+## Segurança e testes
+
+Use exclusivamente no modelo compatível e em equipamento próprio ou autorizado. Não desative o firewall; o programa cria e remove uma regra limitada ao Python, à interface e aos IPs da recuperação. As alterações automáticas de rede só são aplicadas se a Ethernet estiver em DHCP. Um IP estático diferente não será alterado.
+
+A restauração dos padrões de fábrica apaga as configurações, inclusive do provedor. Se houver envio de dados interrompido, mantenha a fonte ligada por pelo menos três minutos. Consulte o log e o suporte.
+
+Os testes de regressão e o autoteste local não enviam dados ao equipamento:
+```powershell
+py -3 -m unittest discover -v
+py -3 recuperador-w6-1500.py --autoteste
+py -3 test_recuperador.py --firmware W61500-1.33.19.bin
+py -3 test_firmwares_reais.py w6-1500-1.25.4.175659.bin W6-1500-1.33.19.377637.bin
+```
+
+Consulte [TESTES.txt](./TESTES.txt) para distinguir os testes em hardware anteriores dos testes de software desta versão.
 
 ## Licença
 
-Código distribuído sob a [licença MIT](./LICENSE).
-
-## Aviso
-
-Ferramenta independente, sem vínculo com a Intelbras. Utilize exclusivamente no modelo compatível e em equipamentos próprios ou cuja manutenção tenha sido autorizada. A restauração dos padrões de fábrica apaga configurações, inclusive as do provedor. Consulte o suporte do fabricante em caso de dúvida.
-
+Código distribuído sob a [licença MIT](./LICENSE), Ramon Machado. Sem vínculo com a Intelbras.

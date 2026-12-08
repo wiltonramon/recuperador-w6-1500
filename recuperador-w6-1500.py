@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Recuperador independente Intelbras W6-1500. Python 3.12+.
-Somente a imagem oficial de recuperação 1.25.4 comprovada pelo SHA-256.
+Aceita as versões 1.25.4.175659 e 1.33.19.377637, originais ou preparadas.
 Não contém firmware. Não é um programa oficial da Intelbras.
 """
 from __future__ import annotations
@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import ctypes
 from datetime import datetime
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,13 +21,11 @@ import threading
 import time
 import uuid
 
-VERSION = "1.2.0"
+from firmware_w61500 import VERSION, PROFILES, checksum16, load_firmware, report
 ROUTER = "192.168.1.6"
 LOCAL = "192.168.1.2"
 PORT = 69
 FILENAME = "firmware.bin"
-SIZE = 10431528
-SHA256 = "D8FE808EFD5B5F3B6877D7D92B0D9C11A2EBC4A1D7B0591C73A8015AD5AE2F16"
 WRQ = b"\x00\x02firmware.bin\x00octet\x00"
 BLOCK_SIZE = 512
 TIMEOUT = 5.0
@@ -60,37 +57,11 @@ class Journal:
             self.file.close()
 
 
-def checksum16(data):
-    if len(data) % 2:
-        raise ValueError("Bloco Realtek com tamanho ímpar.")
-    return sum(n for (n,) in struct.iter_unpack(">H", data)) & 0xffff
-
-
 def validate(path: Path, log=print) -> bytes:
-    if not path.is_file():
-        raise ValueError("Arquivo de firmware não localizado.")
-    if path.stat().st_size != SIZE:
-        raise ValueError(f"Tamanho inesperado. Esperado: {SIZE} bytes.")
-    data = path.read_bytes()
-    if hashlib.sha256(data).hexdigest().upper() != SHA256:
-        raise ValueError("SHA-256 não corresponde ao W61500.bin oficial 1.25.4.")
-    ksig, kload, kburn, klen = struct.unpack_from(">4sIII", data)
-    root = 16 + klen
-    if (ksig, kload, kburn, klen, root) != (
-        b"cr6c", 0x80a00000, 0x900000, 1997828, 1997844
-    ):
-        raise ValueError("Cabeçalho do kernel inválido.")
-    rsig, rload, rburn, rlen = struct.unpack_from(">4sIII", data, root)
-    if (rsig, rload, rburn, rlen) != (b"r6cr", 0x2d0000, 0xe00000, 8433668):
-        raise ValueError("Cabeçalho do RootFS inválido.")
-    if root + 16 + rlen != len(data) or data[root + 16:root + 20] != b"hsqs":
-        raise ValueError("Limites do RootFS inválidos.")
-    if checksum16(memoryview(data)[16:root]) or checksum16(memoryview(data)[root+16:]):
-        raise ValueError("Checksum Realtek inválido.")
-    log(f"Firmware oficial 1.25.4 validado: {len(data):,} bytes.")
-    log(f"SHA-256: {SHA256}")
-    log("Checksums kernel e RootFS: 0x0000.")
-    return data
+    """Retorna apenas os bytes Realtek validados, nunca o pacote encapsulado."""
+    result = load_firmware(path)
+    report(result, log)
+    return result.image
 
 
 class Tftp:
@@ -516,7 +487,7 @@ def main():
     parser = argparse.ArgumentParser(description=f"Recuperador W6-1500 v{VERSION}")
     parser.add_argument("firmware", nargs="?", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--validar", action="store_true", help="Valida a imagem offline.")
+    modes.add_argument("--validar", action="store_true", help="Valida firmware original ou imagem preparada offline.")
     modes.add_argument("--autoteste", action="store_true", help="Testa TFTP em loopback, sem roteador.")
     modes.add_argument("--diagnostico", action="store_true", help="Testa somente WRQ/ACK 0, sem DATA.")
     parser.add_argument("--manual", action="store_true", help="Não altera o IPv4 da interface.")
@@ -536,18 +507,24 @@ def main():
         if not args.diagnostico:
             path = args.firmware
             if path is None:
-                name = input("Caminho do W61500.bin oficial: ").strip().strip('"')
+                print("Exemplos de firmware na pasta da ferramenta:")
+                for profile in PROFILES:
+                    print(f"  {Path(__file__).resolve().parent / profile.original_name}")
+                    print(f"  {Path(__file__).resolve().parent / profile.recovery_name}")
+                name = input("Caminho do firmware oficial ou imagem preparada: ").strip().strip('"')
                 if not name:
                     log("Cancelado.")
                     return 0
                 path = Path(name)
+                if not path.is_absolute() and not path.is_file():
+                    path = Path(__file__).resolve().parent / path
             data = validate(path, log)
         if args.validar:
             log("Validação offline concluída. Nenhum pacote enviado.")
             return 0
         run_windows(args, data, log)
         return 0
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
         log("Cancelado pelo usuário.")
         return 130
     except Exception as exc:

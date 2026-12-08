@@ -178,8 +178,9 @@ def full_transfer(path):
     with m.Tftp("127.0.0.1",port,timeout=2,log=lambda _:None) as client:
         assert client.upload(data)==len(data)
     t.join(6)
-    assert not errors and results==[(len(data),20375,m.SHA256.lower())], (errors,results)
-    print("OK transferência integral simulada: 10.431.528 bytes, 20.375 blocos, SHA-256 idêntico.")
+    expected = (len(data), len(data)//m.BLOCK_SIZE+1, hashlib.sha256(data).hexdigest())
+    assert not errors and results == [expected], (errors, results)
+    print(f"OK transferência integral simulada: {expected[0]:,} bytes, {expected[1]:,} blocos, SHA-256 {expected[2].upper()}.")
 
 
 if __name__=="__main__":
