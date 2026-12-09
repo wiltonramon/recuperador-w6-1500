@@ -6,7 +6,8 @@ Ferramenta independente em Python para recuperar o firmware do Intelbras Wi-Forc
 
 ## Distribuição
 
-- [Baixar o pacote completo v1.3.1 (ZIP)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.3.1.zip)
+- [Baixar o pacote completo v1.3.1 (ZIP, documentação revisada em 09/12/2026)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.3.1.zip)
+- [Pacote da revisão documental, conteúdo idêntico (ZIP)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.3.1-revisao-documentacao.zip)
 - [Versão anterior 1.3.0 (ZIP)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.3.0.zip)
 - [Versão anterior 1.2.0 (ZIP)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.2.0.zip)
 - [Consultar o manual ilustrado em PDF](./Manual-de-Recuperacao-W6-1500.pdf).
@@ -42,7 +43,7 @@ Extraia todos os arquivos do ZIP para uma pasta e execute `INICIAR.cmd` como adm
 | 1.25.4.175659 | 10.468.850 | 37.322 | 10.431.528 | `W61500.bin` |
 | 1.33.19.377637 | 10.748.286 | 47.446 | 10.700.840 | `W61500-1.33.19.bin` |
 
-**As duas imagens foram testadas com sucesso no roteador, conforme relato do autor.** A imagem da versão 1.25.4 é idêntica à fornecida pelo suporte. A imagem 1.33.19 foi preparada a partir da atualização oficial e testada fisicamente pelo autor. Isso não significa que a ferramenta ou o procedimento com a versão 1.33.19 tenham sido homologados pela Intelbras.
+**As duas imagens foram testadas com sucesso no roteador, conforme relato do autor.** As imagens de recuperação foram extraídas dos firmwares oficiais compatíveis. Isso não significa que a ferramenta ou o procedimento com a versão 1.33.19 tenham sido homologados pela Intelbras.
 
 | Versão | SHA-256 do firmware original |
 |---|---|
@@ -54,7 +55,22 @@ Extraia todos os arquivos do ZIP para uma pasta e execute `INICIAR.cmd` como adm
 | 1.25.4 | `D8FE808EFD5B5F3B6877D7D92B0D9C11A2EBC4A1D7B0591C73A8015AD5AE2F16` |
 | 1.33.19 | `EA2EDFF5984D10CF4EF9FC12E3928B2D6731548A6A47DF500F58A04A760ACE38` |
 
-Obtenha o firmware pela [página de firmwares da Intelbras](https://manual-bifrost.intelbras.com.br/index_ChangLogs.html) ou solicite a imagem oficial de recuperação ao suporte. Apenas os arquivos que correspondem aos perfis acima são aceitos; nome de arquivo semelhante não é garantia de compatibilidade.
+Obtenha o firmware pela [página de firmwares da Intelbras](https://manual-bifrost.intelbras.com.br/index_ChangLogs.html). Apenas os arquivos que correspondem aos perfis acima são aceitos; nome de arquivo semelhante não é garantia de compatibilidade.
+
+## Por que é necessário preparar o firmware?
+
+O firmware disponibilizado para atualização pela interface administrativa da Intelbras contém um encapsulamento próprio, identificado pela assinatura itbs. Dentro dele está a imagem de recuperação Realtek, cujo início possui o cabeçalho de kernel cr6c e que também contém o bloco RootFS r6cr.
+
+No modo de recuperação, a imagem a ser transmitida via TFTP deve começar no cabeçalho Realtek, não no encapsulamento Intelbras. Se o arquivo original for enviado a um cliente TFTP genérico sem preparação, os cabeçalhos ficam deslocados e o bootloader pode rejeitar a imagem. Um ACK de transferência TFTP não comprova que a imagem foi aceita para gravação ou que a memória flash foi gravada.
+
+| Firmware | Tamanho original (bytes) | Prefixo removido (bytes) | Imagem de recuperação (bytes) |
+|---|---:|---:|---:|
+| 1.25.4.175659 | 10.468.850 | 37.322 | 10.431.528 |
+| 1.33.19.377637 | 10.748.286 | 47.446 | 10.700.840 |
+
+A preparação remove apenas o prefixo correspondente à versão identificada, preservando integralmente o kernel e o sistema de arquivos. A ferramenta verifica os hashes SHA-256 do original e da imagem extraída, os cabeçalhos e limites Realtek, a assinatura SquashFS e os checksums do kernel e do RootFS. O arquivo original não é alterado.
+
+Pelo menu, use a opção 1 para gerar a imagem de recuperação antes de iniciar a opção 3. Pela linha de comando, é possível informar o arquivo original diretamente ao recuperador: ele executa a mesma preparação e validação em memória, antes de enviar os dados. Não envie o original sem essa etapa por outro cliente TFTP.
 
 ## Requisitos
 

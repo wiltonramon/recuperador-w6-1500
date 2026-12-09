@@ -33,7 +33,7 @@ def run(paths, official=None):
             require(prep.preparar(original, directory) == image, 'Verificação de integração: prep.preparar(original, directory) == image')
             if official and profile == PROFILES[0]:
                 require(official.read_bytes() == image.read_bytes(), 'Verificação de integração: official.read_bytes() == image.read_bytes()')
-                print("OK imagem 1.25.4 idêntica à fornecida pelo suporte.")
+                print("OK imagem 1.25.4 idêntica à imagem de referência.")
             # Teste da interface CLI em modo offline.
             for path in (original, image):
                 result_cli = subprocess.run(
