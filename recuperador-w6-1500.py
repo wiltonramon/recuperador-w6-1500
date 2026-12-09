@@ -17,19 +17,22 @@ import socket
 import struct
 import subprocess
 import sys
-import threading
 import time
 import uuid
 
-from firmware_w61500 import VERSION, PROFILES, checksum16, load_firmware, report
+from firmware_w61500 import VERSION, load_firmware, report, resolve_path, show_examples
 ROUTER = "192.168.1.6"
 LOCAL = "192.168.1.2"
 PORT = 69
 FILENAME = "firmware.bin"
-WRQ = b"\x00\x02firmware.bin\x00octet\x00"
+WRQ = b"\x00\x02" + FILENAME.encode("ascii") + b"\x00octet\x00"
 BLOCK_SIZE = 512
 TIMEOUT = 5.0
 RETRIES = 3
+FIREWALL_NAME = re.compile(r"W61500-[0-9a-f]{32}")
+FLASH_WAIT_SECONDS = 180
+FLASH_REPORT_SECONDS = 30
+BASE = Path(__file__).resolve().parent
 
 
 class TftpError(Exception):
@@ -37,24 +40,39 @@ class TftpError(Exception):
 
 
 class Journal:
+    """Registro de melhor esforço; falhas de log não impedem a limpeza da rede."""
     def __init__(self, path: Path):
-        self.path = path
+        self.file = None
         try:
             self.file = path.open("x", encoding="utf-8")
-        except OSError:
-            self.file = None
-            print("Aviso: não foi possível criar o arquivo de log.")
+        except OSError as exc:
+            self._console(f"Aviso: não foi possível criar o arquivo de log: {exc}")
+
+    @staticmethod
+    def _console(line):
+        try:
+            print(line, flush=True)
+        except (OSError, UnicodeError):
+            pass  # A operação e a limpeza continuam mesmo sem saída de console.
 
     def __call__(self, message: str):
         line = f"[{datetime.now():%H:%M:%S}] {message}"
-        print(line, flush=True)
+        self._console(line)
         if self.file is not None:
-            self.file.write(line + "\n")
-            self.file.flush()
+            try:
+                self.file.write(line + "\n")
+                self.file.flush()
+            except (OSError, UnicodeError) as exc:
+                self._console(f"Aviso: erro ao gravar o log; continuará no console: {exc}")
+                self.close()
 
     def close(self):
-        if self.file is not None:
-            self.file.close()
+        file, self.file = self.file, None
+        if file is not None:
+            try:
+                file.close()
+            except (OSError, UnicodeError) as exc:
+                self._console(f"Aviso: falha ao fechar o log: {exc}")
 
 
 def validate(path: Path, log=print) -> bytes:
@@ -190,7 +208,12 @@ def ps_rows(command: str) -> list:
     if not out:
         return []
     obj = json.loads(out)
-    return obj if isinstance(obj, list) else [obj]
+    if obj is None:
+        return []
+    rows = obj if isinstance(obj, list) else [obj]
+    if not all(isinstance(row, dict) for row in rows):
+        raise RuntimeError("Resposta inesperada do PowerShell (esperados objetos JSON).")
+    return rows
 
 
 def netsh(args, log):
@@ -290,7 +313,7 @@ def firewall_rule_name():
 
 def create_firewall_rule(index, name, log):
     """Autoriza somente os datagramas UDP de retorno do bootloader."""
-    if not re.fullmatch(r"W61500-[0-9a-f]{32}", name):
+    if not FIREWALL_NAME.fullmatch(name):
         raise ValueError("Nome da regra temporária inválido.")
     # Resolve o alias pelo índice selecionado e já validado por verify_route.
     # Aspas simples duplicadas são o escape literal do PowerShell.
@@ -310,7 +333,7 @@ def create_firewall_rule(index, name, log):
 
 
 def remove_firewall_rule(name, log):
-    if not re.fullmatch(r"W61500-[0-9a-f]{32}", name):
+    if not FIREWALL_NAME.fullmatch(name):
         raise ValueError("Nome da regra temporária inválido.")
     # Nunca remove outras regras, nem altera perfis ou o estado do firewall.
     ps(f"Remove-NetFirewallRule -Name '{name}' -ErrorAction Stop")
@@ -328,8 +351,8 @@ def run_windows(args, data, log):
     change = not args.manual and dhcp
     if not change and not has_ip(index):
         raise RuntimeError(f"Configure manualmente {LOCAL}/24. Um IP estático diferente não será alterado.")
-    if args.mac:
-        mac = norm_mac(args.mac)
+    mac = norm_mac(args.mac) if args.mac else None
+    if mac:
         print(f"ARP estático opcional: {ROUTER} -> {mac}. Confirme que esse MAC foi identificado no bootloader isolado.")
     if args.diagnostico:
         print("Diagnóstico: será enviado somente o pedido WRQ; nenhum bloco DATA do firmware será enviado.")
@@ -360,8 +383,8 @@ def run_windows(args, data, log):
         time.sleep(5)
         verify_route(index, log)
         log_neighbors(index, log)
-        if args.mac:
-            created_arp = prepare_static_neighbor(index, args.mac, log)
+        if mac:
+            created_arp = prepare_static_neighbor(index, mac, log)
         if not args.sem_regra_firewall:
             # Guarde o nome antes da criação para tentar limpar também se o
             # PowerShell falhar depois de adicionar a regra.
@@ -374,10 +397,10 @@ def run_windows(args, data, log):
                 log("Reinicie o modo de recuperação antes de uma futura transferência.")
             else:
                 tftp.upload(data)
-                log("Aguarde pelo menos 180 segundos, SEM DESLIGAR a fonte.")
-                for remaining in range(180, 0, -30):
+                log(f"Aguarde pelo menos {FLASH_WAIT_SECONDS} segundos, SEM DESLIGAR a fonte.")
+                for remaining in range(FLASH_WAIT_SECONDS, 0, -FLASH_REPORT_SECONDS):
                     log(f"Tempo de espera de segurança restante: {remaining} s.")
-                    time.sleep(30)
+                    time.sleep(min(remaining, FLASH_REPORT_SECONDS))
                 log("Verifique os LEDs e a inicialização normal do roteador.")
     except (Exception, KeyboardInterrupt):
         log_neighbors(index, log)
@@ -387,103 +410,51 @@ def run_windows(args, data, log):
             log("Diagnóstico encerrado sem gravar firmware.")
         raise
     finally:
-        if firewall_name is not None:
-            try:
-                remove_firewall_rule(firewall_name, log)
-            except Exception as exc:
-                log(f"ATENÇÃO: não foi possível confirmar a remoção da regra {firewall_name}: {exc}")
-                log(f"Remoção manual (PowerShell administrador): Remove-NetFirewallRule -Name '{firewall_name}'")
-        if created_arp:
-            try:
-                ps(f"Remove-NetNeighbor -InterfaceIndex {index} -IPAddress {ROUTER} -Confirm:$false")
-                log("Entrada ARP temporária removida.")
-            except Exception as exc:
-                log(f"Falha ao remover ARP temporário: {exc}")
-        if changed:
-            try:
-                netsh(["set", "address", f"name={index}", "source=dhcp", "store=active"], log)
-                log("DHCP restaurado.")
-            except Exception as exc:
-                log(f"Falha ao restaurar DHCP: {exc}")
-                log(f"Restauro manual: netsh interface ipv4 set address name={index} source=dhcp store=active")
+        cleanup_errors = cleanup_network(index, firewall_name, created_arp, changed, log)
+    # Se a operação já falhou, a exceção original continua a ser propagada.
+    # Caso contrário, uma limpeza incompleta não pode ser anunciada como sucesso.
+    if cleanup_errors:
+        raise RuntimeError("Restauro da rede incompleto: " + ", ".join(cleanup_errors)
+                           + ". Consulte as instruções de limpeza no log.")
+
+
+def cleanup_network(index, firewall_name, created_arp, changed, log):
+    """Tenta todas as etapas de limpeza, independentemente de falhas anteriores."""
+    failures = []
+    if firewall_name is not None:
+        try:
+            remove_firewall_rule(firewall_name, log)
+        except (Exception, KeyboardInterrupt) as exc:
+            failures.append("firewall")
+            log(f"ATENÇÃO: não foi possível confirmar a remoção da regra {firewall_name}: {exc}")
+            log(f"Remoção manual (PowerShell administrador): Remove-NetFirewallRule -Name '{firewall_name}'")
+    if created_arp:
+        command = f"Remove-NetNeighbor -InterfaceIndex {index} -IPAddress {ROUTER} -Confirm:$false"
+        try:
+            ps(command)
+            log("Entrada ARP temporária removida.")
+        except (Exception, KeyboardInterrupt) as exc:
+            failures.append("ARP")
+            log(f"Falha ao remover ARP temporário: {exc}")
+            log(f"Remoção manual (PowerShell administrador): {command}")
+    if changed:
+        try:
+            netsh(["set", "address", f"name={index}", "source=dhcp", "store=active"], log)
+            log("DHCP restaurado.")
+        except (Exception, KeyboardInterrupt) as exc:
+            failures.append("DHCP")
+            log(f"Falha ao restaurar DHCP: {exc}")
+            log(f"Restauro manual: netsh interface ipv4 set address name={index} source=dhcp store=active")
+    return failures
 
 
 def selftest(log=print):
-    """Testes locais com servidor UDP simulado. Nenhum roteador é acessado."""
-    for data in (bytes(i % 251 for i in range(777)), b"x"*1024):
-        saved = []
-        errors = []
-        server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        server.bind(("127.0.0.1", 0))
-        server.settimeout(4)
-        port = server.getsockname()[1]
-
-        def mock():
-            try:
-                request, client = server.recvfrom(1024)
-                assert request == WRQ
-                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
-                    peer.bind(("127.0.0.1", 0))
-                    peer.settimeout(4)
-                    peer.sendto(struct.pack(">HH", 4, 0) + b"\0"*12, client)
-                    buffer = bytearray()
-                    expected = 1
-                    while True:
-                        packet, origin = peer.recvfrom(1024)
-                        op, block = struct.unpack_from(">HH", packet)
-                        assert origin == client and op == 3
-                        if block == expected:
-                            chunk = packet[4:]
-                            buffer.extend(chunk)
-                            expected += 1
-                            if block == 1:
-                                continue  # perder um ACK, forçando retransmissão
-                            peer.sendto(struct.pack(">HH", 4, block) + b"\0"*8, client)
-                            if len(chunk) < BLOCK_SIZE:
-                                saved.append(bytes(buffer))
-                                break
-                        elif block == expected - 1:
-                            peer.sendto(struct.pack(">HH", 4, block), client)
-                        else:
-                            raise AssertionError("Bloco fora de ordem.")
-            except Exception as exc:
-                errors.append(repr(exc))
-            finally:
-                server.close()
-
-        thread = threading.Thread(target=mock, daemon=True)
-        thread.start()
-        with Tftp("127.0.0.1", port, timeout=.2, retries=4, log=lambda _: None) as client:
-            assert client.upload(data) == len(data)
-        thread.join(5)
-        assert not errors and saved == [data], (errors, saved)
-        log(f"OK {len(data)} bytes: socket sem bind, ACK preenchido, mudança de TID, retransmissão e bloco final.")
-
-    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    server.bind(("127.0.0.1", 0))
-    server.settimeout(4)
-    port = server.getsockname()[1]
-    seen = []
-    def diag_server():
-        try:
-            packet, src = server.recvfrom(1024)
-            assert packet == WRQ
-            server.sendto(struct.pack(">HH", 4, 0), src)
-            packet, _ = server.recvfrom(1024)
-            seen.append(struct.unpack_from(">H", packet)[0])
-        finally:
-            server.close()
-    worker = threading.Thread(target=diag_server, daemon=True)
-    worker.start()
-    with Tftp("127.0.0.1", port, timeout=.2, log=lambda _: None) as client:
-        client.diagnostic()
-    worker.join(5)
-    assert seen == [5], seen
-    log("OK diagnóstico: somente WRQ e encerramento ERROR, nenhum DATA.")
-    log("AUTOTESTE APROVADO. Nenhum pacote enviado ao roteador.")
+    """Testes locais sem acesso ao roteador; módulo carregado sob demanda."""
+    from tftp_loopback import run_selftest
+    run_selftest(Tftp, log)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=f"Recuperador W6-1500 v{VERSION}")
     parser.add_argument("firmware", nargs="?", type=Path)
     modes = parser.add_mutually_exclusive_group()
@@ -496,28 +467,32 @@ def main():
     parser.add_argument("--bind-local", action="store_true", help="Força bind ao IP 192.168.1.2 (teste alternativo).")
     parser.add_argument("--sem-regra-firewall", action="store_true", help="Não cria regra de firewall (somente se a comunicação já estiver autorizada).")
     parser.add_argument("--verbose", action="store_true", help="Mostra todos os datagramas recebidos.")
-    args = parser.parse_args()
+    parser.add_argument("--version", action="version", version=VERSION)
+    args = parser.parse_args(argv)
     if args.autoteste:
-        selftest()
-        return 0
+        try:
+            selftest()
+            return 0
+        except (KeyboardInterrupt, EOFError):
+            print("Autoteste cancelado.")
+            return 130
+        except Exception as exc:
+            print(f"AUTOTESTE FALHOU: {exc}", file=sys.stderr)
+            return 1
     print(f"RECUPERADOR W6-1500 | v{VERSION}\nFerramenta independente, não oficial.")
     log = Journal(Path.cwd() / f"recuperador-w6-1500-{datetime.now():%Y%m%d-%H%M%S-%f}.log")
     try:
         data = None
         if not args.diagnostico:
-            path = args.firmware
-            if path is None:
-                print("Exemplos de firmware na pasta da ferramenta:")
-                for profile in PROFILES:
-                    print(f"  {Path(__file__).resolve().parent / profile.original_name}")
-                    print(f"  {Path(__file__).resolve().parent / profile.recovery_name}")
-                name = input("Caminho do firmware oficial ou imagem preparada: ").strip().strip('"')
-                if not name:
+            if args.firmware is None:
+                show_examples(BASE, include_recovery=True)
+                name = input("Caminho do firmware oficial ou imagem preparada: ")
+                if not name.strip().strip('"'):
                     log("Cancelado.")
                     return 0
-                path = Path(name)
-                if not path.is_absolute() and not path.is_file():
-                    path = Path(__file__).resolve().parent / path
+                path = resolve_path(name, Path.cwd(), fallback=BASE)
+            else:
+                path = resolve_path(args.firmware, Path.cwd())
             data = validate(path, log)
         if args.validar:
             log("Validação offline concluída. Nenhum pacote enviado.")

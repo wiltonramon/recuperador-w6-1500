@@ -4,18 +4,18 @@ Uso: py -3 test_firmwares_reais.py <original-1.25.4> <original-1.33.19>
 Todos os datagramas são locais (127.0.0.1). Nenhum roteador é acessado.
 """
 import argparse
-import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 from firmware_w61500 import PROFILES, load_firmware, sha256
-from test_recuperador import full_transfer, m
+from test_support import full_transfer, load_script
+from tftp_loopback import require
 
 BASE = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("preparador", BASE / "preparar-firmware.py")
-prep = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(prep)
+prep = load_script("preparar-firmware.py", "preparador")
+m = load_script("recuperador-w6-1500.py", "recuperador")
 
 
 def run(paths, official=None):
@@ -23,16 +23,16 @@ def run(paths, official=None):
         directory = Path(d)
         for profile, original in zip(PROFILES, paths, strict=True):
             result = load_firmware(original)
-            assert result.profile == profile and result.wrapped
-            assert sha256(original.read_bytes()) == profile.original_sha256
+            require(result.profile == profile and result.wrapped, 'Verificação de integração: result.profile == profile and result.wrapped')
+            require(sha256(original.read_bytes()) == profile.original_sha256, 'Verificação de integração: sha256(original.read_bytes()) == profile.original_sha256')
             image = prep.preparar(original, directory)
-            assert image.name == profile.recovery_name
-            assert image.read_bytes() == result.image
-            assert m.validate(original) == m.validate(image) == result.image
-            assert prep.preparar(image, directory) == image
-            assert prep.preparar(original, directory) == image
+            require(image.name == profile.recovery_name, 'Verificação de integração: image.name == profile.recovery_name')
+            require(image.read_bytes() == result.image, 'Verificação de integração: image.read_bytes() == result.image')
+            require(m.validate(original) == m.validate(image) == result.image, 'Verificação de integração: m.validate(original) == m.validate(image) == result.image')
+            require(prep.preparar(image, directory) == image, 'Verificação de integração: prep.preparar(image, directory) == image')
+            require(prep.preparar(original, directory) == image, 'Verificação de integração: prep.preparar(original, directory) == image')
             if official and profile == PROFILES[0]:
-                assert official.read_bytes() == image.read_bytes()
+                require(official.read_bytes() == image.read_bytes(), 'Verificação de integração: official.read_bytes() == image.read_bytes()')
                 print("OK imagem 1.25.4 idêntica à fornecida pelo suporte.")
             # Teste da interface CLI em modo offline.
             for path in (original, image):
@@ -40,12 +40,12 @@ def run(paths, official=None):
                     [sys.executable, str(BASE/"recuperador-w6-1500.py"),
                      str(path), "--validar"], cwd=directory, check=True,
                     capture_output=True, encoding="utf-8", errors="replace",
-                    env=__import__("os").environ | {"PYTHONUTF8":"1"}
+                    env=os.environ | {"PYTHONUTF8":"1"}
                 )
-                assert profile.version in result_cli.stdout
-                assert "Validação offline concluída" in result_cli.stdout
-            full_transfer(image)
-        assert len(list(directory.glob("*.bin"))) == 2
+                require(profile.version in result_cli.stdout, 'Verificação de integração: profile.version in result_cli.stdout')
+                require("Validação offline concluída" in result_cli.stdout, 'Verificação de integração: "Validação offline concluída" in result_cli.stdout')
+            full_transfer(m, image)
+        require(len(list(directory.glob("*.bin"))) == 2, 'Verificação de integração: len(list(directory.glob("*.bin"))) == 2')
         print("OK coexistência das duas imagens. Testes reais de arquivo aprovados.")
 
 

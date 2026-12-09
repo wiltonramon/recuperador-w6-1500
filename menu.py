@@ -4,7 +4,7 @@ from pathlib import Path
 import os
 import subprocess
 import sys
-from firmware_w61500 import VERSION, PROFILES, load_firmware
+from firmware_w61500 import VERSION, PROFILES, load_firmware, supported_versions
 
 BASE = Path(__file__).resolve().parent
 CORE = "recuperador-w6-1500.py"
@@ -45,7 +45,7 @@ def main():
         return 1
     print(f"RECUPERADOR W6-1500 | v{VERSION}")
     print("Ferramenta independente, não oficial.")
-    print("Firmwares: 1.25.4.175659 e 1.33.19.377637.")
+    print(f"Firmwares: {supported_versions()}.")
     print("Para recuperação: conecte o PC diretamente à porta LAN 1.")
     print("Execute o inicializador como administrador.")
     while True:
@@ -92,6 +92,9 @@ def main():
             if result.returncode:
                 print("Operação não concluída. Confira os avisos acima.")
                 print("Se houve envio de firmware, mantenha a fonte ligada.")
+        except KeyboardInterrupt:
+            print("\nOperação interrompida. Se houve envio, mantenha a fonte ligada.")
+            return 130
         except OSError as exc:
             print(f"Falha ao executar: {exc}")
 

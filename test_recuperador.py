@@ -1,19 +1,18 @@
 """Testes de regressão locais. Não alteram Windows/firewall ou roteador."""
 import argparse
 from contextlib import ExitStack
-import importlib.util
-import hashlib
-from pathlib import Path
-import socket
-import struct
 import sys
-import threading
 import unittest
 from unittest.mock import patch, MagicMock
 
-spec = importlib.util.spec_from_file_location("recuperador", Path(__file__).with_name("recuperador-w6-1500.py"))
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+from test_support import load_script, full_transfer
+from tftp_loopback import simulate_upload, simulate_diagnostic
+import io
+from contextlib import redirect_stdout, redirect_stderr
+import tempfile
+from pathlib import Path
+
+m = load_script("recuperador-w6-1500.py", "recuperador")
 
 
 class FirewallTests(unittest.TestCase):
@@ -57,6 +56,8 @@ class WorkflowTests(unittest.TestCase):
             events.append(label)
             if fault == label:
                 raise RuntimeError(label)
+            if fault == "cleanup_interrupt" and label == "remove":
+                raise KeyboardInterrupt
             if fault == "interrupt" and label == "diagnostic":
                 raise KeyboardInterrupt
         def netsh(cmd, log):
@@ -105,6 +106,12 @@ class WorkflowTests(unittest.TestCase):
         e, _, err = self.simulate(mode="upload")
         self.assertIsNone(err)
         self.assertEqual(e, ["static","route","neighbors","create","upload","remove","dhcp"])
+
+    def test_flash_wait_preserved(self):
+        _, logs, err = self.simulate(mode="upload")
+        self.assertIsNone(err)
+        expected = [f"Tempo de espera de segurança restante: {sec} s." for sec in range(180,0,-30)]
+        self.assertEqual([line for line in logs if line.startswith("Tempo de espera")], expected)
     def test_failure(self):
         for fault in ("diagnostic","upload","interrupt","create","route"):
             with self.subTest(fault=fault):
@@ -121,6 +128,16 @@ class WorkflowTests(unittest.TestCase):
         e, logs, err = self.simulate(fault="remove",mac=True)
         self.assertEqual(e[-3:], ["remove","arp_remove","dhcp"])
         self.assertTrue(any("Remoção manual" in x for x in logs))
+        self.assertIsNotNone(err)
+        self.assertIn("Restauro da rede incompleto", str(err))
+    def test_cleanup_failures_are_reported(self):
+        for fault in ("arp_remove", "dhcp", "cleanup_interrupt"):
+            with self.subTest(fault=fault):
+                e, logs, err = self.simulate(fault=fault, mac=True)
+                self.assertEqual(e[-3:], ["remove", "arp_remove", "dhcp"])
+                self.assertIn("Restauro da rede incompleto", str(err))
+                self.assertTrue(any("manual" in x.lower() for x in logs))
+
     def test_cancel(self):
         e, _, err = self.simulate(cancel=True)
         self.assertEqual(e,[])
@@ -139,52 +156,64 @@ class WorkflowTests(unittest.TestCase):
         self.assertIsNone(err)
 
 
-def full_transfer(path):
-    data = m.validate(Path(path), lambda _: None)
-    server=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
-    server.bind(("127.0.0.1",0))
-    server.settimeout(5)
-    port=server.getsockname()[1]
-    results=[]
-    errors=[]
-    def serve():
-        try:
-            packet,src=server.recvfrom(1024)
-            assert packet==m.WRQ
-            with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as peer:
-                peer.bind(("127.0.0.1",0))
-                peer.settimeout(5)
-                peer.sendto(b"\x00\x04\x00\x00",src)
-                digest=hashlib.sha256()
-                received=0
-                block=1
-                while True:
-                    packet,origin=peer.recvfrom(1024)
-                    assert origin==src
-                    assert struct.unpack_from("!HH",packet)==(3,block)
-                    chunk=packet[4:]
-                    digest.update(chunk)
-                    received+=len(chunk)
-                    peer.sendto(struct.pack("!HH",4,block),src)
-                    if len(chunk)<512: break
-                    block+=1
-                results.append((received,block,digest.hexdigest()))
-        except Exception as exc:
-            errors.append(repr(exc))
-        finally:
-            server.close()
-    t=threading.Thread(target=serve,daemon=True)
-    t.start()
-    with m.Tftp("127.0.0.1",port,timeout=2,log=lambda _:None) as client:
-        assert client.upload(data)==len(data)
-    t.join(6)
-    expected = (len(data), len(data)//m.BLOCK_SIZE+1, hashlib.sha256(data).hexdigest())
-    assert not errors and results == [expected], (errors, results)
-    print(f"OK transferência integral simulada: {expected[0]:,} bytes, {expected[1]:,} blocos, SHA-256 {expected[2].upper()}.")
+
+class MaintenanceTests(unittest.TestCase):
+    def test_powershell_null(self):
+        for value in ("", "null", "[]"):
+            with patch.object(m, "ps", return_value=value):
+                self.assertEqual(m.ps_rows("test"), [])
+    
+    def test_powershell_objects(self):
+        for value in ('{"a":1}', '[{"a":1}]'):
+            with patch.object(m, "ps", return_value=value):
+                self.assertEqual(m.ps_rows("test"), [{"a":1}])
+
+    def test_powershell_invalid_shape(self):
+        for value in ("1", "[null]", '"text"'):
+            with patch.object(m, "ps", return_value=value):
+                with self.assertRaisesRegex(RuntimeError, "Resposta inesperada"):
+                    m.ps_rows("test")
+
+    def test_log_failure_does_not_abort(self):
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out:
+            log = m.Journal(Path(d)/"test.log")
+            original = log.file
+            original.close()
+            bad_file = MagicMock()
+            bad_file.write.side_effect = OSError("disk full")
+            bad_file.close.side_effect = OSError("close failed")
+            log.file = bad_file
+            log("primeiro")
+            self.assertIsNone(log.file)
+            log("segundo")
+            log.close()
+            self.assertIn("segundo", out.getvalue())
+            self.assertIn("erro ao gravar", out.getvalue())
+
+    def test_autoteste_failure_exit_code(self):
+        with patch.object(m, "selftest", side_effect=AssertionError("simulated")), redirect_stderr(io.StringIO()) as out:
+            self.assertEqual(m.main(["--autoteste"]), 1)
+            self.assertIn("AUTOTESTE FALHOU", out.getvalue())
+
+    def test_loopback_padded_repeated_first_and_empty_last(self):
+        for data in (b"sample", b"x"*512, b"x"*777):
+            with self.subTest(size=len(data)):
+                result = simulate_upload(m.Tftp, data, padded=True, drop_first_ack=True)
+                self.assertEqual(result.size, len(data))
+                self.assertEqual(result.blocks, len(data)//512+1)
+
+    def test_loopback_diagnostic(self):
+        simulate_diagnostic(m.Tftp)
+
+    def test_main_validation_offline(self):
+        with patch.object(m, "Journal"), patch.object(m, "validate", return_value=b"image"), \
+             patch.object(m, "run_windows") as run, redirect_stdout(io.StringIO()):
+            self.assertEqual(m.main(["sample.bin", "--validar"]), 0)
+            run.assert_not_called()
 
 
 if __name__=="__main__":
     if len(sys.argv)==3 and sys.argv[1]=="--firmware":
-        full_transfer(sys.argv[2])
+        full_transfer(m, sys.argv[2])
     else:
         unittest.main(verbosity=2)

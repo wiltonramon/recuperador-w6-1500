@@ -1,8 +1,6 @@
 """Regressão de identificação, preparação e menu, sem acesso ao roteador."""
 from contextlib import redirect_stdout
 from dataclasses import replace
-import hashlib
-import importlib.util
 import io
 from pathlib import Path
 import struct
@@ -13,10 +11,8 @@ from unittest.mock import patch
 import firmware_w61500 as fw
 import menu
 
-BASE = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("preparador", BASE / "preparar-firmware.py")
-prep = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(prep)
+from test_support import load_script
+prep = load_script("preparar-firmware.py", "preparador")
 
 def synthetic(profile, kernel_size, root_size, offset):
     # A assinatura SquashFS é compensada para produzir checksum 0.
@@ -145,6 +141,39 @@ class PreparationTests(unittest.TestCase):
         out = prep.preparar(f, self.base, saida="custom.bin", log=self.log)
         self.assertEqual(out, self.base/"custom.bin")
         self.assertEqual(out.read_bytes(), raw)
+
+
+    def test_same_size_different_profile(self):
+        p, original, raw = self.samples[0]
+        alternate, original2, raw2 = synthetic(fw.PROFILES[1], 4, 8, 100)
+        # Troca conteúdo do kernel, com checksum 0, mas tamanho igual.
+        modified = raw2[:16] + bytes.fromhex("0001ffff") + raw2[20:]
+        original2 = original2[:100] + modified
+        alternate = replace(alternate, image_sha256=fw.sha256(modified),
+                            original_sha256=fw.sha256(original2))
+        with patch.object(fw, "PROFILES", (p, alternate)):
+            self.assertEqual(fw.identify(original2).profile, alternate)
+            self.assertEqual(fw.identify(modified).profile, alternate)
+
+    def test_ambiguous_identity_rejected(self):
+        p, _, raw = self.samples[0]
+        with patch.object(fw, "PROFILES", (p, replace(p, version="other"))):
+            with self.assertRaisesRegex(ValueError, "ambígua"):
+                fw.identify(raw)
+
+    def test_read_bounded_existing_image(self):
+        p, _, raw = self.samples[0]
+        f = self.write("large.bin", raw+b"x")
+        self.assertFalse(fw.matches_image(f, p))
+        f.write_bytes(raw)
+        self.assertTrue(fw.matches_image(f, p))
+
+    def test_resolve_path_fallback_and_quotes(self):
+        other = self.base/"other"
+        other.mkdir()
+        actual = self.write("firmware.bin", b"x")
+        self.assertEqual(fw.resolve_path('"firmware.bin"', other, fallback=self.base), actual)
+        self.assertEqual(fw.resolve_path(actual, other), actual)
 
 
 class MenuTests(unittest.TestCase):

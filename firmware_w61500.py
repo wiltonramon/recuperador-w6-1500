@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import os
 from pathlib import Path
 import struct
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 HEADER = struct.Struct(">4sIII")
 
 
@@ -82,28 +83,69 @@ def validate_image(data: bytes, profile: FirmwareProfile) -> None:
         raise ValueError("Checksum Realtek inválido.")
 
 
+def supported_versions():
+    return " e ".join(profile.version for profile in PROFILES)
+
+
+def show_examples(base: Path, *, include_recovery=False, log=print):
+    log("Exemplos de arquivos na mesma pasta da ferramenta:")
+    for profile in PROFILES:
+        log(f"  {base / profile.original_name}")
+        if include_recovery:
+            log(f"  {base / profile.recovery_name}")
+
+
+def resolve_path(value, base: Path, *, fallback=None) -> Path:
+    text = str(value).strip().strip('"')
+    if not text:
+        raise ValueError("Nenhum caminho informado.")
+    path = Path(text).expanduser()
+    if path.is_absolute():
+        return path.resolve()
+    result = (Path(base) / path).resolve()
+    if fallback is not None and not result.is_file():
+        return (Path(fallback) / path).resolve()
+    return result
+
+
+def _validate_wrapper(data, profile):
+    version = profile.version.rsplit(".", 1)[0].encode("ascii")
+    if (data[:4] != b"itbs" or data[6:6+len(version)+1] != version + bytes(1)
+            or data[70:77] != b"W6-1500"):
+        raise ValueError("Cabeçalho Intelbras incompatível.")
+    if sha256(data) != profile.original_sha256:
+        raise ValueError("SHA-256 do firmware original incompatível ou alterado.")
+    image = data[profile.offset:]
+    validate_image(image, profile)
+    return image
+
+
 def identify(data: bytes) -> ValidatedFirmware:
-    """Detecta por comprimento e SHA-256, nunca pelo nome do arquivo."""
+    """Reconhece o conteúdo exato, inclusive se perfis futuros compartilharem tamanho."""
+    matches = []
+    failures = []
     size = len(data)
     for profile in PROFILES:
-        if size == profile.original_size:
-            version = profile.version.rsplit(".", 1)[0].encode("ascii")
-            if (
-                data[:4] != b"itbs"
-                or data[6:6+len(version)] != version
-                or data[6+len(version)] != 0
-                or data[70:77] != b"W6-1500"
-            ):
-                raise ValueError("Cabeçalho Intelbras incompatível.")
-            if sha256(data) != profile.original_sha256:
-                raise ValueError("SHA-256 do firmware original incompatível ou alterado.")
-            image = data[profile.offset:]
-            validate_image(image, profile)
-            return ValidatedFirmware(profile, image, True)
-        if size == profile.image_size:
-            validate_image(data, profile)
-            return ValidatedFirmware(profile, data, False)
-    raise ValueError("Tamanho de firmware não reconhecido. Use uma das duas versões suportadas.")
+        for wrapped, expected_size in ((True, profile.original_size),
+                                       (False, profile.image_size)):
+            if size != expected_size:
+                continue
+            try:
+                if wrapped:
+                    image = _validate_wrapper(data, profile)
+                else:
+                    validate_image(data, profile)
+                    image = data
+                matches.append(ValidatedFirmware(profile, image, wrapped))
+            except ValueError as exc:
+                failures.append(exc)
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        raise ValueError("Firmware corresponde a mais de um perfil; identificação ambígua.")
+    if failures:
+        raise failures[0]
+    raise ValueError("Tamanho de firmware não reconhecido. Use uma das versões suportadas.")
 
 
 def load_firmware(path: Path) -> ValidatedFirmware:
@@ -111,11 +153,20 @@ def load_firmware(path: Path) -> ValidatedFirmware:
     if not path.is_file():
         raise ValueError(f"Arquivo de firmware não localizado: {path}")
     sizes = {size for p in PROFILES for size in (p.original_size, p.image_size)}
-    if path.stat().st_size not in sizes:
-        raise ValueError("Tamanho de firmware não reconhecido.")
     with path.open("rb") as stream:
+        if os.fstat(stream.fileno()).st_size not in sizes:
+            raise ValueError("Tamanho de firmware não reconhecido.")
         data = stream.read(max(sizes)+1)
     return identify(data)
+
+
+def matches_image(path: Path, profile: FirmwareProfile) -> bool:
+    """Verificação limitada ao tamanho esperado, sem carregar arquivos arbitrários."""
+    with path.open("rb") as stream:
+        if os.fstat(stream.fileno()).st_size != profile.image_size:
+            return False
+        data = stream.read(profile.image_size + 1)
+    return len(data) == profile.image_size and sha256(data) == profile.image_sha256
 
 
 def report(result: ValidatedFirmware, log=print):

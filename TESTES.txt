@@ -1,5 +1,5 @@
 RELATÓRIO DE VALIDAÇÃO
-Recuperador W6-1500 | v1.3.0 | 08/12/2026
+Recuperador W6-1500 | v1.3.1 | 08/12/2026
 
 1. HISTÓRICO DE TESTES EM HARDWARE REAL (relato do autor)
 A versão 1.25.4 foi recuperada com o núcleo v1.2.0 em 03/12/2026:
@@ -9,17 +9,16 @@ O autor confirmou posteriormente que a imagem 1.33.19 extraída do firmware
 1.33.19.377637 também funcionou no mesmo modelo.
 A recuperação não restaurou automaticamente as configurações de fábrica.
 A restauração posterior usa o botão Reset; o IP padrão é 10.0.0.1.
-Não houve uma nova gravação física durante a montagem da versão 1.3.0.
+Não houve uma nova gravação física durante a montagem da versão 1.3.1.
 
-2. TESTES DE SOFTWARE DA VERSÃO 1.3.0
+2. TESTES DE SOFTWARE DA VERSÃO 1.3.1
 Ambiente: Windows, Python 3.15.2 e 3.14.
-- Regressão repetida no Python 3.14: 29 testes aprovados.
+- Regressão no Python 3.14: 43 testes aprovados.
 - INICIAR.cmd: inicialização, menu e saída confirmados no Windows real.
 - Manual PDF: sete páginas A4, texto extraído e renderização visual conferida.
-- 29 testes unitários/regressão executados: 29 aprovados.
-  10 testes de fluxo do núcleo e firewall (simulados), 19 de preparação
-  e seleção de firmware no menu.
-- Autoteste em loopback: aprovado, incluindo ACK preenchido, alteração
+- 43 testes unitários/regressão executados em Python 3.15.2: 43 aprovados.
+  29 testes originais preservados e 14 novos testes cobrindo a manutenção.
+- Autoteste em loopback normal e com Python -O: aprovado, incluindo ACK preenchido, alteração
   da porta TFTP, retransmissão após perda de ACK, bloco final vazio e
   diagnóstico sem DATA.
 - Testes com os dois arquivos originais reais: aprovados.
@@ -30,6 +29,11 @@ Ambiente: Windows, Python 3.15.2 e 3.14.
 - Recusa de arquivos adulterados, estrutura incompatível, checksums ruins,
   proteção contra sobrescrita e escolha explícita de versão: aprovadas.
 - Rede e firewall: testes com mocks. Não foram alteradas configurações reais.
+- Falhas no log, remoção do firewall/ARP, restauração do DHCP e
+  interrupção durante limpeza não impedem tentativa das outras etapas.
+- Tratamento de respostas JSON nulas, caminho relativo e perfis de tamanho igual.
+- Espera de segurança de 180 segundos preservada.
+- Revisão estática com AST: nenhuma importação sem referência encontrada.
 
 3. TRANSFERÊNCIAS INTEGRAIS TFTP EM LOOPBACK (127.0.0.1)
 1.25.4.175659: 10.431.528 bytes, 20.375 blocos, SHA-256:

@@ -1,12 +1,13 @@
 # Recuperador W6-1500
 
-**Versão 1.3.0 | 08/12/2026**
+**Versão 1.3.1 | 08/12/2026**
 
 Ferramenta independente em Python para recuperar o firmware do Intelbras Wi-Force W6-1500 via TFTP. Não é um programa oficial da Intelbras.
 
 ## Distribuição
 
-- [Baixar o pacote completo v1.3.0 (ZIP)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.3.0.zip)
+- [Baixar o pacote completo v1.3.1 (ZIP)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.3.1.zip)
+- [Versão anterior 1.3.0 (ZIP)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.3.0.zip)
 - [Versão anterior 1.2.0 (ZIP)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/recuperador-w6-1500-distribuicao-v1.2.0.zip)
 - [Consultar o manual ilustrado em PDF](./Manual-de-Recuperacao-W6-1500.pdf).
 - [Baixar o manual atualizado (PDF)](https://raw.githubusercontent.com/wiltonramon/recuperador-w6-1500/main/Manual-de-Recuperacao-W6-1500.pdf).
@@ -15,7 +16,16 @@ Ferramenta independente em Python para recuperar o firmware do Intelbras Wi-Forc
 
 Extraia todos os arquivos do ZIP para uma pasta e execute `INICIAR.cmd` como administrador. O firmware proprietário **não acompanha** a ferramenta.
 
-## Novidades da versão 1.3.0
+## Manutenção na versão 1.3.1
+
+- Validação, resolução de caminhos, exemplos e versões centralizados em firmware_w61500.py.
+- Identificação segura inclusive em caso de perfis com o mesmo tamanho.
+- Simulador TFTP único, carregado somente no autoteste; testes permanecem ativos com Python -O.
+- Limpeza de firewall, ARP e DHCP independente, com falha explícita e instruções de restauro se alguma etapa falhar.
+- Registro resiliente a falhas de gravação, tratamento de JSON vazio/nulo e retorno correto do inicializador.
+- Sem mudanças no protocolo de transferência, endereços, imagens válidas ou espera de segurança.
+
+## Novidades da versão 1.3.0 (mantidas na 1.3.1)
 
 - Preparador único para as duas versões conhecidas, com detecção automática pelo conteúdo, independentemente do nome do arquivo.
 - Aceita firmwares originais encapsulados pela Intelbras e imagens Realtek de recuperação já extraídas.
@@ -87,7 +97,7 @@ O preparador aceita `-o` / `--saida` para um caminho personalizado. Para recuper
 
 Use exclusivamente no modelo compatível e em equipamento próprio ou autorizado. Não desative o firewall; o programa cria e remove uma regra limitada ao Python, à interface e aos IPs da recuperação. As alterações automáticas de rede só são aplicadas se a Ethernet estiver em DHCP. Um IP estático diferente não será alterado.
 
-A restauração dos padrões de fábrica apaga as configurações, inclusive do provedor. Se houver envio de dados interrompido, mantenha a fonte ligada por pelo menos três minutos. Consulte o log e o suporte.
+A restauração dos padrões de fábrica apaga as configurações, inclusive do provedor. Se houver envio de dados interrompido, mantenha a fonte ligada por pelo menos três minutos. Consulte o log e o suporte. Uma falha de limpeza retorna erro, mesmo após transferência bem-sucedida; siga as instruções do log. Não repita a gravação apenas por causa de uma falha no restauro da rede.
 
 Os testes de regressão e o autoteste local não enviam dados ao equipamento:
 ```powershell
